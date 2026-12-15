@@ -1,4 +1,4 @@
-const CACHE_NAME = "fix-tracker-v1";
+const CACHE_NAME = "fix-system-v1";
 const ASSETS = [
   "./",
   "./index.html",
