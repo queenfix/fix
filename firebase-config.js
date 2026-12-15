@@ -12,6 +12,12 @@ firebase.initializeApp(firebaseConfig);
 const auth = firebase.auth();
 const db = firebase.firestore();
 
+const SHOP_INFO = {
+  name: "مركز الصيانة والكمبيوتر",
+  address: "مول شبرا الخيمة لخدمات الكمبيوتر - محطة الملف",
+  phone: "01223739286"
+};
+
 const USERS_MAP = {
   "ahmed shaheen": { email: "ahmedshaheen@shop.local", passSuffix: "123", name: "أحمد شاهين", role: "tech" },
   "amr ataallah":  { email: "amrataallah@shop.local",  passSuffix: "123", name: "عمرو عطاالله", role: "tech" },
@@ -42,6 +48,13 @@ function loginWithUsername(usernameInput, passwordInput) {
     return Promise.reject(new Error("اسم المستخدم غير صحيح"));
   }
   return auth.signInWithEmailAndPassword(userObj.email, passwordInput + userObj.passSuffix);
+}
+
+function getDaysInShop(createdAt, deliveredAt) {
+  if (!createdAt || !createdAt.toDate) return 0;
+  const startMs = createdAt.toDate().getTime();
+  const endMs = (deliveredAt && deliveredAt.toDate) ? deliveredAt.toDate().getTime() : Date.now();
+  return Math.max(0, Math.floor((endMs - startMs) / (1000 * 60 * 60 * 24)));
 }
 
 function getReminderCycle(createdAt) {

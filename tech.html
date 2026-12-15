@@ -25,11 +25,14 @@
     .chip.active { background: #0284c7; border-color: #0284c7; color: #fff; }
     .card { background: #1e293b; padding: 16px; border-radius: 12px; margin-bottom: 14px; border-right: 5px solid #f59e0b; }
     .meta { font-size: 0.9rem; color: #94a3b8; margin-bottom: 10px; line-height: 1.6; }
+    .duration-line { font-size: 0.85rem; color: #38bdf8; margin-bottom: 10px; font-weight: bold; }
     .timeline-mini { font-size: 0.8rem; color: #94a3b8; margin-bottom: 10px; line-height: 1.6; }
     .reminder-box { background: #7c2d12; color: #ffedd5; padding: 10px; border-radius: 8px; margin-bottom: 10px; font-size: 0.9rem; border: 1px solid #fb923c; }
     .checks { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
     .checks label { background: #0f172a; padding: 5px 9px; border-radius: 6px; font-size: 0.85rem; display: flex; align-items: center; gap: 5px; }
     .checks input { width: auto; margin: 0; }
+    .inline-check { display: flex; align-items: center; gap: 8px; background: #0f172a; padding: 8px 10px; border-radius: 8px; margin-bottom: 12px; cursor: pointer; font-size: 0.9rem; }
+    .inline-check input { width: auto; margin: 0; }
     .thumb { width: 85px; height: 85px; object-fit: cover; border-radius: 8px; margin-bottom: 10px; border: 1px solid #334155; }
   </style>
 </head>
@@ -66,6 +69,10 @@
           <label><input type="checkbox" value="دراع تحكم"> دراع</label>
           <label><input type="checkbox" value="كابل HDMI"> كابل HDMI</label>
         </div>
+        <label class="inline-check">
+          <input type="checkbox" id="qCostApproved">
+          <span>العميل وافق على التكلفة</span>
+        </label>
         <label style="font-size:0.85rem; color:#94a3b8;">تصوير الجهاز (اختياري):</label>
         <input type="file" id="qPhoto" accept="image/*" capture="environment">
         <button class="btn btn-save" onclick="addQuickTicket()">حفظ الجهاز</button>
@@ -158,6 +165,7 @@
       const dType = document.getElementById('qType').value.trim();
       const dIssue = document.getElementById('qIssue').value.trim();
       const internalNotes = document.getElementById('qInternalNotes').value.trim();
+      const costApproved = document.getElementById('qCostApproved').checked;
       const photoFile = document.getElementById('qPhoto').files[0];
 
       if (!cName || !cPhone || !dType || !dIssue) {
@@ -177,7 +185,7 @@
           serial: '', issue: dIssue, accessories: accs || 'لا يوجد',
           photoBase64: photoBase64 || '',
           techEmail: currentEmail, techName, status: 'new',
-          finalCost: 0, partsCost: 0, publicNotes: '', internalNotes, techPrivateNotes: '',
+          finalCost: 0, partsCost: 0, costApproved, publicNotes: '', internalNotes, techPrivateNotes: '',
           reminderDisabled: false,
           createdAt: firebase.firestore.FieldValue.serverTimestamp(),
           readyAt: null,
@@ -189,6 +197,7 @@
           document.getElementById('qType').value = '';
           document.getElementById('qIssue').value = '';
           document.getElementById('qInternalNotes').value = '';
+          document.getElementById('qCostApproved').checked = false;
           document.getElementById('qPhoto').value = '';
           toggleQuickAdd();
         });
@@ -282,6 +291,7 @@
 
         const createdStr = formatDateTime(d.createdAt);
         const readyStr = formatDateTime(d.readyAt);
+        const daysInShop = getDaysInShop(d.createdAt, d.deliveredAt);
 
         container.innerHTML += `
           <div class="card">
@@ -296,6 +306,7 @@
               <strong>العطل:</strong> ${d.issue}<br>
               <strong>الملحقات:</strong> ${d.accessories}
             </div>
+            <div class="duration-line">مدة بقاء الجهاز في المحل: ${daysInShop} يوم</div>
             ${(createdStr || readyStr) ? `
               <div class="timeline-mini">
                 ${createdStr ? `استلام: ${createdStr}` : ''}
@@ -323,6 +334,11 @@
                 <input type="number" id="pc_${id}" value="${d.partsCost || 0}">
               </div>
             </div>
+
+            <label class="inline-check">
+              <input type="checkbox" id="ca_${id}" ${d.costApproved ? 'checked' : ''}>
+              <span>العميل وافق على التكلفة قبل تركيب قطع الغيار</span>
+            </label>
 
             <label style="font-size:0.85rem; color:#cbd5e1;">تقرير الصيانة (يظهر للزبون):</label>
             <textarea id="nt_${id}" rows="2" placeholder="مثال: تم تغيير آيسي الشحن وتنظيف البوردة...">${d.publicNotes || ''}</textarea>
@@ -352,11 +368,12 @@
       const status = document.getElementById('st_' + docId).value;
       const finalCost = Number(document.getElementById('fc_' + docId).value) || 0;
       const partsCost = Number(document.getElementById('pc_' + docId).value) || 0;
+      const costApproved = document.getElementById('ca_' + docId).checked;
       const publicNotes = document.getElementById('nt_' + docId).value.trim();
       const internalNotes = document.getElementById('in_' + docId).value.trim();
       const techPrivateNotes = document.getElementById('tp_' + docId).value.trim();
 
-      const updateObj = { status, finalCost, partsCost, publicNotes, internalNotes, techPrivateNotes };
+      const updateObj = { status, finalCost, partsCost, costApproved, publicNotes, internalNotes, techPrivateNotes };
       if (status === 'done') {
         updateObj.readyAt = firebase.firestore.FieldValue.serverTimestamp();
       }

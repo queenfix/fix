@@ -26,6 +26,8 @@
     .checks { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 12px; }
     .checks label { background: #0f172a; padding: 6px 10px; border-radius: 6px; font-size: 0.9rem; display: flex; align-items: center; gap: 6px; cursor: pointer; }
     .checks input { width: auto; margin: 0; }
+    .inline-check { display: flex; align-items: center; gap: 8px; background: #0f172a; padding: 10px; border-radius: 8px; margin-bottom: 12px; cursor: pointer; }
+    .inline-check input { width: auto; margin: 0; }
     .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; text-align: center; }
     .stat-card { background: #0f172a; padding: 12px; border-radius: 8px; }
     .stat-card strong { display: block; font-size: 1.2rem; color: #38bdf8; }
@@ -33,6 +35,9 @@
     .chip { padding: 6px 12px; border-radius: 20px; border: 1px solid #334155; background: #0f172a; color: #cbd5e1; font-size: 0.82rem; cursor: pointer; font-weight: bold; }
     .chip.active { background: #0284c7; border-color: #0284c7; color: #fff; }
     .ticket-card { background: #1e293b; padding: 14px; border-radius: 10px; margin-bottom: 12px; border-right: 4px solid #38bdf8; }
+    .approval-tag { display: inline-block; padding: 3px 8px; border-radius: 6px; font-size: 0.8rem; font-weight: bold; margin-top: 6px; }
+    .approved-yes { background: #14532d; color: #86efac; }
+    .approved-no { background: #78350f; color: #fde68a; }
     .internal-note { background: #0f172a; border-right: 3px solid #f59e0b; padding: 8px 10px; border-radius: 6px; margin-top: 8px; font-size: 0.85rem; color: #fde68a; }
     .tech-private-note { background: #0f172a; border-right: 3px solid #38bdf8; padding: 8px 10px; border-radius: 6px; margin-top: 8px; font-size: 0.85rem; color: #bae6fd; }
     .timeline-mini { font-size: 0.8rem; color: #94a3b8; margin-top: 6px; line-height: 1.6; }
@@ -106,6 +111,10 @@
         </select>
 
         <input type="number" id="estCost" placeholder="التكلفة المبدئية (اختياري)">
+        <label class="inline-check">
+          <input type="checkbox" id="costApprovedInput">
+          <span>العميل وافق على التكلفة قبل تركيب قطع الغيار</span>
+        </label>
         <button class="btn btn-primary" onclick="addTicket()">حفظ وتسجيل الجهاز</button>
       </div>
 
@@ -211,6 +220,7 @@
       const dIssue = document.getElementById('dIssue').value.trim();
       const internalNotes = document.getElementById('dInternalNotes').value.trim();
       const estCost = Number(document.getElementById('estCost').value) || 0;
+      const costApproved = document.getElementById('costApprovedInput').checked;
       const [techEmail, techName] = document.getElementById('techSelect').value.split('|');
       const photoFile = document.getElementById('dPhoto').files[0];
 
@@ -228,7 +238,7 @@
           serial: dSerial, issue: dIssue, accessories: accs || 'لا يوجد',
           photoBase64: photoBase64 || '',
           techEmail, techName, status: 'new',
-          finalCost: estCost, partsCost: 0, publicNotes: '', internalNotes, techPrivateNotes: '',
+          finalCost: estCost, partsCost: 0, costApproved, publicNotes: '', internalNotes, techPrivateNotes: '',
           reminderDisabled: false,
           createdAt: firebase.firestore.FieldValue.serverTimestamp(),
           readyAt: null,
@@ -242,6 +252,7 @@
           document.getElementById('dIssue').value = '';
           document.getElementById('dInternalNotes').value = '';
           document.getElementById('estCost').value = '';
+          document.getElementById('costApprovedInput').checked = false;
           document.getElementById('dPhoto').value = '';
           document.querySelectorAll('.checks input:checked').forEach(c => c.checked = false);
         });
@@ -332,7 +343,14 @@
         const readyStr = formatDateTime(d.readyAt);
         const deliveredStr = formatDateTime(d.deliveredAt);
 
-        const showTechPrivate = currentUserRole === 'admin' && d.techPrivateNotes;
+        const showAdminExtras = currentUserRole === 'admin';
+        const daysInShop = getDaysInShop(d.createdAt, d.deliveredAt);
+        const durationBadge = showAdminExtras ? ` | مدة البقاء: <strong>${daysInShop} يوم</strong>` : '';
+        const approvalBadge = d.costApproved
+          ? `<span class="approval-tag approved-yes">موافقة العميل على التكلفة: تمت</span>`
+          : `<span class="approval-tag approved-no">موافقة العميل على التكلفة: بانتظار الموافقة</span>`;
+
+        const showTechPrivate = showAdminExtras && d.techPrivateNotes;
 
         list.innerHTML += `
           <div class="ticket-card">
@@ -343,9 +361,10 @@
             <div style="font-size:0.9rem; color:#cbd5e1; margin:6px 0;">
               الموبايل: <span dir="ltr">${d.phone}</span> | الجهاز: ${d.deviceType}<br>
               العطل: ${d.issue} | الملحقات: ${d.accessories}<br>
-              المهندس: ${d.techName} | التكلفة: ${d.finalCost} ج.م
+              المهندس: ${d.techName} | التكلفة: ${d.finalCost} ج.م${durationBadge}
               ${d.reminderDisabled ? '<br><span style="color:#fbbf24;">تم إلغاء تذكير الاتصال لهذا العميل</span>' : ''}
             </div>
+            ${approvalBadge}
             ${d.internalNotes ? `<div class="internal-note"><strong>ملاحظة داخلية:</strong> ${d.internalNotes}</div>` : ''}
             ${showTechPrivate ? `<div class="tech-private-note"><strong>سجل فني خاص (${d.techName}):</strong> ${d.techPrivateNotes}</div>` : ''}
             <div class="timeline-mini">
@@ -411,7 +430,7 @@
         alert("لا توجد بيانات لتصديرها");
         return;
       }
-      const headers = ["كود المتابعة", "العميل", "الموبايل", "الجهاز", "العطل", "المهندس", "الحالة", "التكلفة", "قطع الغيار", "تقرير العميل", "ملاحظة داخلية", "سجل فني خاص"];
+      const headers = ["كود المتابعة", "العميل", "الموبايل", "الجهاز", "العطل", "المهندس", "الحالة", "موافقة التكلفة", "التكلفة", "قطع الغيار", "تقرير العميل", "ملاحظة داخلية", "سجل فني خاص"];
       const rows = latestDocs.map(({ data: d }) => [
         d.ticketId || "",
         d.customerName || "",
@@ -420,6 +439,7 @@
         d.issue || "",
         d.techName || "",
         statusText[d.status] || d.status || "",
+        d.costApproved ? "موافق" : "غير مؤكد",
         d.finalCost || 0,
         d.partsCost || 0,
         d.publicNotes || "",
@@ -440,11 +460,22 @@
       URL.revokeObjectURL(url);
     }
 
+    function printShopHeader() {
+      return `
+        <div style="text-align:center; border-bottom:1px dashed #000; padding-bottom:6px; margin-bottom:6px;">
+          <h3 style="margin:0; font-size:15px;">${SHOP_INFO.name}</h3>
+          <p style="margin:2px 0; font-size:11px;">${SHOP_INFO.address}</p>
+          <p style="margin:2px 0; font-size:11px;">ت: ${SHOP_INFO.phone}</p>
+        </div>
+      `;
+    }
+
     function printCustomerReceipt(ticketId, customerName, phone, deviceType, issue, accessories, finalCost) {
       const p = document.getElementById('printArea');
       p.innerHTML = `
-        <div style="text-align:center; border-bottom:1px dashed #000; padding-bottom:6px;">
-          <h3 style="margin:0;">إيصال استلام صيانة</h3>
+        ${printShopHeader()}
+        <div style="text-align:center; border-bottom:1px dashed #000; padding-bottom:4px;">
+          <strong>إيصال استلام صيانة</strong>
           <p style="margin:4px 0;">كود: <strong>${ticketId}</strong></p>
         </div>
         <p>العميل: ${customerName}</p>
@@ -462,8 +493,9 @@
     function printCollectionReceipt(ticketId, customerName, phone, deviceType, finalCost, deliveredStr) {
       const p = document.getElementById('printArea');
       p.innerHTML = `
-        <div style="text-align:center; border-bottom:1px dashed #000; padding-bottom:6px;">
-          <h3 style="margin:0;">إيصال تحصيل وتسليم</h3>
+        ${printShopHeader()}
+        <div style="text-align:center; border-bottom:1px dashed #000; padding-bottom:4px;">
+          <strong>إيصال تحصيل وتسليم</strong>
           <p style="margin:4px 0;">كود: <strong>${ticketId}</strong></p>
         </div>
         <p>العميل: ${customerName}</p>
