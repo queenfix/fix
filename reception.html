@@ -12,9 +12,14 @@
     .box { background: #1e293b; padding: 16px; border-radius: 12px; margin-bottom: 16px; }
     h2, h3 { margin-top: 0; color: #38bdf8; }
     input, select, textarea { width: 100%; padding: 10px; margin: 6px 0 12px; border-radius: 8px; border: 1px solid #334155; background: #0f172a; color: #fff; box-sizing: border-box; font-size: 1rem; }
-    .btn { padding: 10px 16px; border-radius: 8px; border: none; font-weight: bold; cursor: pointer; font-size: 0.95rem; color: #fff; }
+    .btn { padding: 10px 14px; border-radius: 8px; border: none; font-weight: bold; cursor: pointer; font-size: 0.9rem; color: #fff; }
     .btn-sm { padding: 6px 12px; font-size: 0.85rem; border-radius: 6px; }
     .btn-primary { background: #0284c7; width: 100%; }
+    .save-actions { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; margin-top: 6px; }
+    .btn-save-only { background: #0284c7; }
+    .btn-save-both { background: #15803d; }
+    .btn-save-receipt { background: #475569; }
+    .btn-save-sticker { background: #7c3aed; }
     .btn-print { background: #475569; }
     .btn-receipt-paid { background: #0f766e; }
     .btn-sticker { background: #7c3aed; }
@@ -115,7 +120,13 @@
           <input type="checkbox" id="costApprovedInput">
           <span>العميل وافق على التكلفة قبل تركيب قطع الغيار</span>
         </label>
-        <button class="btn btn-primary" onclick="addTicket()">حفظ وتسجيل الجهاز</button>
+
+        <div class="save-actions">
+          <button class="btn btn-save-only" onclick="addTicket('none')">حفظ</button>
+          <button class="btn btn-save-both" onclick="addTicket('both')">حفظ وطباعة ريسيت واستيكر</button>
+          <button class="btn btn-save-receipt" onclick="addTicket('receipt')">حفظ وطباعة ريسيت</button>
+          <button class="btn btn-save-sticker" onclick="addTicket('sticker')">حفظ وطباعة استيكر</button>
+        </div>
       </div>
 
       <div class="box">
@@ -212,7 +223,7 @@
       }
     });
 
-    function addTicket() {
+    function addTicket(printMode) {
       const cName = document.getElementById('cName').value.trim();
       const cPhone = document.getElementById('cPhone').value.trim();
       const dType = document.getElementById('dType').value.trim();
@@ -230,12 +241,12 @@
       }
 
       readImageAsCompressedBase64(photoFile, (photoBase64) => {
-        const accs = Array.from(document.querySelectorAll('.checks input:checked')).map(c => c.value).join(' - ');
+        const accs = Array.from(document.querySelectorAll('.checks input:checked')).map(c => c.value).join(' - ') || 'لا يوجد';
         const ticketId = "FIX-" + Math.floor(1000 + Math.random() * 9000);
 
         db.collection('tickets').add({
           ticketId, customerName: cName, phone: cPhone, deviceType: dType,
-          serial: dSerial, issue: dIssue, accessories: accs || 'لا يوجد',
+          serial: dSerial, issue: dIssue, accessories: accs,
           photoBase64: photoBase64 || '',
           techEmail, techName, status: 'new',
           finalCost: estCost, partsCost: 0, costApproved, publicNotes: '', internalNotes, techPrivateNotes: '',
@@ -244,7 +255,6 @@
           readyAt: null,
           deliveredAt: null
         }).then(() => {
-          alert("تم تسجيل الجهاز بنجاح! كود المتابعة: " + ticketId);
           document.getElementById('cName').value = '';
           document.getElementById('cPhone').value = '';
           document.getElementById('dType').value = '';
@@ -255,6 +265,16 @@
           document.getElementById('costApprovedInput').checked = false;
           document.getElementById('dPhoto').value = '';
           document.querySelectorAll('.checks input:checked').forEach(c => c.checked = false);
+
+          if (printMode === 'receipt') {
+            printCustomerReceipt(ticketId, cName, cPhone, dType, dIssue, accs, estCost);
+          } else if (printMode === 'sticker') {
+            printDeviceSticker(ticketId, cName, dType, dIssue, accs, techName);
+          } else if (printMode === 'both') {
+            printReceiptThenSticker(ticketId, cName, cPhone, dType, dIssue, accs, estCost, techName);
+          } else {
+            alert("تم تسجيل الجهاز بنجاح! كود المتابعة: " + ticketId);
+          }
         });
       });
     }
@@ -470,9 +490,8 @@
       `;
     }
 
-    function printCustomerReceipt(ticketId, customerName, phone, deviceType, issue, accessories, finalCost) {
-      const p = document.getElementById('printArea');
-      p.innerHTML = `
+    function buildReceiptHTML(ticketId, customerName, phone, deviceType, issue, accessories, finalCost) {
+      return `
         ${printShopHeader()}
         <div style="text-align:center; border-bottom:1px dashed #000; padding-bottom:4px;">
           <strong>إيصال استلام صيانة</strong>
@@ -484,9 +503,51 @@
         <p>العطل: ${issue}</p>
         <p>الملحقات: ${accessories}</p>
         <p>التكلفة المبدئية: ${finalCost ? finalCost + ' ج.م' : 'بعد الفحص'}</p>
+        <div style="text-align:center; margin-top:8px;">
+          <img src="qr-code.jpg" alt="QR Code" style="width:110px; height:110px; object-fit:contain;">
+          <p style="font-size:10px; margin:2px 0;">امسح الكود للمتابعة</p>
+        </div>
         <hr>
         <p style="font-size:11px; text-align:center;">يرجى الاحتفاظ بالإيصال عند الاستلام</p>
       `;
+    }
+
+    function buildStickerHTML(ticketId, customerName, deviceType, issue, accessories, techName) {
+      return `
+        <div style="border:2px solid #000; padding:6px; border-radius:4px;">
+          <div style="display:flex; justify-content:space-between; border-bottom:1px solid #000; padding-bottom:4px; margin-bottom:4px;">
+            <strong>${ticketId}</strong>
+            <span>${techName}</span>
+          </div>
+          <div style="font-size:12px;"><strong>العميل:</strong> ${customerName}</div>
+          <div style="font-size:12px;"><strong>الجهاز:</strong> ${deviceType}</div>
+          <div style="font-size:12px;"><strong>العطل:</strong> ${issue}</div>
+          <div style="font-size:11px;"><strong>الملحقات:</strong> ${accessories}</div>
+        </div>
+      `;
+    }
+
+    function printCustomerReceipt(ticketId, customerName, phone, deviceType, issue, accessories, finalCost) {
+      const p = document.getElementById('printArea');
+      p.innerHTML = buildReceiptHTML(ticketId, customerName, phone, deviceType, issue, accessories, finalCost);
+      window.print();
+    }
+
+    function printDeviceSticker(ticketId, customerName, deviceType, issue, accessories, techName) {
+      const p = document.getElementById('printArea');
+      p.innerHTML = buildStickerHTML(ticketId, customerName, deviceType, issue, accessories, techName);
+      window.print();
+    }
+
+    function printReceiptThenSticker(ticketId, customerName, phone, deviceType, issue, accessories, finalCost, techName) {
+      const p = document.getElementById('printArea');
+      p.innerHTML = buildReceiptHTML(ticketId, customerName, phone, deviceType, issue, accessories, finalCost);
+      const afterReceipt = () => {
+        window.removeEventListener('afterprint', afterReceipt);
+        p.innerHTML = buildStickerHTML(ticketId, customerName, deviceType, issue, accessories, techName);
+        setTimeout(() => window.print(), 250);
+      };
+      window.addEventListener('afterprint', afterReceipt);
       window.print();
     }
 
@@ -505,23 +566,6 @@
         ${deliveredStr ? `<p style="font-size:11px;">تاريخ التسليم: ${deliveredStr}</p>` : ''}
         <hr>
         <p style="font-size:11px; text-align:center;">تم استلام الجهاز وتسوية الحساب</p>
-      `;
-      window.print();
-    }
-
-    function printDeviceSticker(ticketId, customerName, deviceType, issue, accessories, techName) {
-      const p = document.getElementById('printArea');
-      p.innerHTML = `
-        <div style="border:2px solid #000; padding:6px; border-radius:4px;">
-          <div style="display:flex; justify-content:space-between; border-bottom:1px solid #000; padding-bottom:4px; margin-bottom:4px;">
-            <strong>${ticketId}</strong>
-            <span>${techName}</span>
-          </div>
-          <div style="font-size:12px;"><strong>العميل:</strong> ${customerName}</div>
-          <div style="font-size:12px;"><strong>الجهاز:</strong> ${deviceType}</div>
-          <div style="font-size:12px;"><strong>العطل:</strong> ${issue}</div>
-          <div style="font-size:11px;"><strong>الملحقات:</strong> ${accessories}</div>
-        </div>
       `;
       window.print();
     }
